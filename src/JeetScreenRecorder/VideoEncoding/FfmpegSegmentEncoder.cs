@@ -16,12 +16,15 @@ public sealed class FfmpegSegmentEncoder : IVideoEncoder
     private double _outTime;
 
     public event EventHandler<EncoderStats>? StatsUpdated;
+    public event EventHandler<string>? ProcessFailed;
+    private volatile bool _stopping;
 
     public async Task StartAsync(EncoderOptions options, string outputPath)
     {
         if (!FfmpegLocator.Exists)
-            throw new EncoderStartException("FFmpeg was not found next to the application. Please reinstall Jeet Screen Recorder.");
+            throw new EncoderStartException("FFmpeg was not found next to the application. Please reinstall JS Recorder.");
 
+        _stopping = false;
         var args = FfmpegArgsBuilder.Build(options, outputPath);
         AppLogger.Info($"Starting ffmpeg: {args}");
         var psi = new ProcessStartInfo(FfmpegLocator.FfmpegPath, args)
@@ -37,13 +40,23 @@ public sealed class FfmpegSegmentEncoder : IVideoEncoder
         var exited = new TaskCompletionSource<int>();
         p.OutputDataReceived += OnOutput;
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (_err) _err.AppendLine(e.Data); };
-        p.Exited += (_, _) => exited.TrySetResult(p.ExitCode);
+        p.Exited += (_, _) =>
+        {
+            exited.TrySetResult(p.ExitCode);
+            if (!_stopping && _proc == p)
+            {
+                string errText;
+                lock (_err) errText = _err.ToString().Trim();
+                AppLogger.Error($"ffmpeg exited unexpectedly (code {p.ExitCode}): {errText}");
+                ProcessFailed?.Invoke(this, errText.Split('\n').LastOrDefault()?.Trim() ?? $"FFmpeg exited with code {p.ExitCode}");
+            }
+        };
         p.Start();
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         _proc = p;
 
-        var first = await Task.WhenAny(exited.Task, Task.Delay(1500));
+        var first = await Task.WhenAny(exited.Task, Task.Delay(2000));
         if (first == exited.Task)
         {
             await Task.Run(() => p.WaitForExit()); // let all stderr lines arrive
@@ -79,6 +92,7 @@ public sealed class FfmpegSegmentEncoder : IVideoEncoder
     {
         var p = _proc;
         if (p == null) return;
+        _stopping = true;
         _proc = null;
         try
         {
@@ -86,6 +100,7 @@ public sealed class FfmpegSegmentEncoder : IVideoEncoder
             {
                 await p.StandardInput.WriteLineAsync("q");
                 await p.StandardInput.FlushAsync();
+                p.StandardInput.Close();
             }
         }
         catch { /* process may already be gone */ }

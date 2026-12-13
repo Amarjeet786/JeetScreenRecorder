@@ -4,6 +4,7 @@ using JeetScreenRecorder.Annotation;
 using JeetScreenRecorder.Audio;
 using JeetScreenRecorder.Capture;
 using JeetScreenRecorder.Hotkeys;
+using JeetScreenRecorder.Licensing;
 using JeetScreenRecorder.Recording;
 using JeetScreenRecorder.Settings;
 using JeetScreenRecorder.Storage;
@@ -40,7 +41,9 @@ public partial class App : Application
         sc.AddSingleton<IAnnotationService>(p => p.GetRequiredService<AnnotationService>());
         sc.AddSingleton<IScreenshotService, ScreenshotService>();
         sc.AddSingleton<IWebcamService, WebcamService>();
+        sc.AddSingleton<PhoneMicServer>();
         sc.AddSingleton<IAudioCaptureService, AudioMixerEngine>();
+        sc.AddSingleton<LicenseService>();
         sc.AddSingleton<GlobalHotkeyService>();
         sc.AddSingleton<IHotkeyService>(p => p.GetRequiredService<GlobalHotkeyService>());
         sc.AddSingleton<IEncoderDetector, EncoderDetector>();

@@ -12,10 +12,14 @@ namespace JeetScreenRecorder.Audio;
 /// </summary>
 public sealed class AudioMixerEngine : IAudioCaptureService
 {
+    public const string PhoneMicId = "__phone_mic__";
+
     private readonly object _lock = new();
     private readonly object _peakLock = new();
+    private readonly PhoneMicServer _phoneServer;
 
     private WasapiCapture? _mic;
+    private BufferedWaveProvider? _phoneBuf;
     private WasapiLoopbackCapture? _sys;
     private ISampleProvider? _micSp, _sysSp;
     private Thread? _thread;
@@ -27,12 +31,28 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     private int _rate = 48000;
     private string? _micDeviceId;
 
+    public AudioMixerEngine(PhoneMicServer phoneServer)
+    {
+        _phoneServer = phoneServer;
+        _phoneServer.PcmReceived += OnPhonePcm;
+    }
+
+    private void OnPhonePcm(byte[] pcm)
+    {
+        var buf = _phoneBuf;
+        if (buf != null) buf.AddSamples(pcm, 0, pcm.Length);
+    }
+
     public event EventHandler<string>? Warning;
     public bool IsRunning => _run;
 
     public IReadOnlyList<AudioDeviceInfo> GetMicrophones()
     {
-        var list = new List<AudioDeviceInfo> { new("", "Default microphone", AudioDeviceKind.Microphone) };
+        var list = new List<AudioDeviceInfo>
+        {
+            new("", "Default microphone", AudioDeviceKind.Microphone),
+            new(PhoneMicId, "📱 Phone Mic (Wi-Fi)", AudioDeviceKind.Microphone),
+        };
         try
         {
             using var en = new MMDeviceEnumerator();
@@ -94,7 +114,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     public void SetMicDevice(string? micDeviceId)
     {
         _micDeviceId = micDeviceId;
-        if (!_run || _mic == null) return;
+        if (!_run || (_mic == null && _phoneBuf == null)) return;
         StopMic();
         using var en = new MMDeviceEnumerator();
         StartMic(en);
@@ -125,6 +145,14 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     {
         try
         {
+            if (_micDeviceId == PhoneMicId)
+            {
+                _phoneServer.Start();
+                var buf = NewBuffer(new WaveFormat(48000, 16, 1));
+                lock (_lock) { _phoneBuf = buf; _mic = null; _micSp = ToStereo(buf, _rate); }
+                AppLogger.Info($"PhoneMic (Wi-Fi) selected: {_phoneServer.MobileUrl}");
+                return;
+            }
             var dev = string.IsNullOrEmpty(_micDeviceId)
                 ? en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console)
                 : en.GetDevice(_micDeviceId);
@@ -171,7 +199,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     private void StopMic()
     {
         WasapiCapture? cap;
-        lock (_lock) { cap = _mic; _mic = null; _micSp = null; }
+        lock (_lock) { cap = _mic; _mic = null; _phoneBuf = null; _micSp = null; }
         try { cap?.StopRecording(); cap?.Dispose(); } catch { }
     }
 

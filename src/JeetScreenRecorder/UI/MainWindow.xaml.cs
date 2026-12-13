@@ -1,9 +1,13 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
+using JeetScreenRecorder.Audio;
 using JeetScreenRecorder.Capture;
 using JeetScreenRecorder.Hotkeys;
+using JeetScreenRecorder.Licensing;
 using JeetScreenRecorder.Models;
 using JeetScreenRecorder.Utils;
 using JeetScreenRecorder.VideoEncoding;
@@ -20,18 +24,25 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _vm;
     private readonly GlobalHotkeyService _hotkeys;
+    private readonly LicenseService _license;
+    private readonly PhoneMicServer _phoneServer;
     private RecordingControlWindow? _bar;
     private WebcamOverlayWindow? _cam;
     private bool _wasActive;
 
-    public MainWindow(MainViewModel vm, GlobalHotkeyService hotkeys)
+    public MainWindow(MainViewModel vm, GlobalHotkeyService hotkeys, LicenseService license, PhoneMicServer phoneServer)
     {
         InitializeComponent();
         Title = $"{AppInfo.Name} - {AppInfo.Build}";
         AppLogger.Info($"Running {AppInfo.Build}");
         _vm = vm;
         _hotkeys = hotkeys;
+        _license = license;
+        _phoneServer = phoneServer;
         DataContext = vm;
+
+        _license.StatusChanged += (_, _) => Dispatcher.Invoke(UpdateLicenseBadge);
+        Loaded += async (_, _) => await _license.RefreshAsync();
 
         SourceInitialized += (_, _) =>
         {
@@ -50,6 +61,7 @@ public partial class MainWindow : Window
             try { _bar?.Close(); } catch { }
             try { _cam?.Close(); } catch { }
             _vm.Shutdown();
+            _phoneServer.Stop();
             _hotkeys.Dispose();
         };
     }
@@ -111,5 +123,31 @@ public partial class MainWindow : Window
         e.Cancel = true;
         MessageBox.Show("A recording is in progress. Please stop the recording before closing the app.",
             AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void UpdateLicenseBadge()
+    {
+        var st = _license.Current;
+        LicenseBadgeBtn.Content = st.BadgeText;
+        LicenseBadgeBtn.Foreground = st.Status == "active"
+            ? new SolidColorBrush(Color.FromRgb(134, 239, 172))
+            : st.Allowed
+                ? new SolidColorBrush(Color.FromRgb(186, 230, 253))
+                : new SolidColorBrush(Color.FromRgb(252, 165, 165));
+    }
+
+    private void OnBuyLicenseClick(object sender, RoutedEventArgs e)
+    {
+        Process.Start(new ProcessStartInfo(LicenseService.BuyUrl) { UseShellExecute = true });
+    }
+
+    private void OnEnterKeyClick(object sender, RoutedEventArgs e)
+    {
+        new LicenseWindow(_license) { Owner = this }.ShowDialog();
+    }
+
+    private void OnPhoneMicClick(object sender, RoutedEventArgs e)
+    {
+        new PhoneMicWindow(_phoneServer) { Owner = this }.ShowDialog();
     }
 }

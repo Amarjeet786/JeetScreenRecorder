@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using JeetScreenRecorder.Audio;
 using JeetScreenRecorder.Capture;
+using JeetScreenRecorder.Licensing;
 using JeetScreenRecorder.Models;
 using JeetScreenRecorder.Settings;
 using JeetScreenRecorder.Storage;
@@ -22,6 +23,7 @@ public sealed class RecordingService : IRecordingService
     private readonly IEncoderDetector _detector;
     private readonly IMonitorService _monitors;
     private readonly IAudioCaptureService _audio;
+    private readonly LicenseService _license;
     private readonly Func<IVideoEncoder> _encoderFactory;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Stopwatch _clock = new();
@@ -48,13 +50,14 @@ public sealed class RecordingService : IRecordingService
     private string _stopReason = "";
 
     public RecordingService(ISettingsService settings, IStorageService storage, IEncoderDetector detector,
-        IMonitorService monitors, IAudioCaptureService audio, Func<IVideoEncoder> encoderFactory)
+        IMonitorService monitors, IAudioCaptureService audio, LicenseService license, Func<IVideoEncoder> encoderFactory)
     {
         _settings = settings;
         _storage = storage;
         _detector = detector;
         _monitors = monitors;
         _audio = audio;
+        _license = license;
         _encoderFactory = encoderFactory;
         _audio.Warning += (_, msg) => Notice?.Invoke(this, msg);
     }
@@ -94,6 +97,9 @@ public sealed class RecordingService : IRecordingService
         try
         {
             if (State != RecordingState.Idle) return;
+            var lic = await _license.RefreshAsync();
+            if (!lic.Allowed)
+                throw new InvalidOperationException($"{lic.DetailText} Please activate a license key from jsrecorder.com.");
             var s = _settings.Current;
 
             if (!FfmpegLocator.Exists)

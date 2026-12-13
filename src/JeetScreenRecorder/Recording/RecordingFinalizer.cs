@@ -27,8 +27,8 @@ public static class RecordingFinalizer
         {
             var list = Path.Combine(partsDir, "list.txt");
             File.WriteAllText(list, ConcatList.Build(valid), new UTF8Encoding(false));
-            var faststart = ext is ".mp4" or ".mov" ? "-movflags +faststart " : "";
-            var args = $"-hide_banner -y -loglevel error -f concat -safe 0 -i \"{list}\" -c copy {faststart}\"{finalPath}\"";
+            var faststart = ext is ".mp4" or ".mov" ? "-movflags +faststart -avoid_negative_ts make_zero " : "";
+            var args = $"-hide_banner -y -loglevel error -fflags +genpts -f concat -safe 0 -i \"{list}\" -c copy {faststart}\"{finalPath}\"";
             var (code, err) = await FfmpegRunner.RunAsync(args, 600000);
             if (code != 0 || !File.Exists(finalPath))
                 throw new InvalidOperationException($"Joining the video parts failed: {err.Trim()}");
