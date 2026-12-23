@@ -131,6 +131,28 @@ public sealed class LicenseService
         catch { return null; }
     }
 
+    private static long ReadUnixTime(JsonElement p, string prop)
+    {
+        if (!p.TryGetProperty(prop, out var el)) return 0;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt64(out var v)) return v;
+        if (el.ValueKind == JsonValueKind.String)
+        {
+            var s = el.GetString();
+            if (long.TryParse(s, out var lv)) return lv;
+            if (DateTimeOffset.TryParse(s, out var dto)) return dto.ToUnixTimeSeconds();
+        }
+        return 0;
+    }
+
+    private static int? ReadInt(JsonElement p, string prop)
+    {
+        if (!p.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var v)) return v;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var dv)) return (int)Math.Round(dv);
+        if (el.ValueKind == JsonValueKind.String && int.TryParse(el.GetString(), out var sv)) return sv;
+        return null;
+    }
+
     private bool VerifySigned(JsonElement root, string sentNonce, string expectedDeviceId, out JsonDocument? signedDoc, out string err)
     {
         signedDoc = null;
@@ -162,7 +184,7 @@ public sealed class LicenseService
             err = "Device mismatch";
             return false;
         }
-        long srvTime = p.TryGetProperty("server_time", out var tEl) && tEl.TryGetInt64(out var tv) ? tv : 0;
+        long srvTime = ReadUnixTime(p, "server_time");
         if (_state.LastServerTime > 0 && srvTime > 0 && srvTime + 60 < _state.LastServerTime)
         {
             err = "Clock rollback detected";
@@ -209,7 +231,7 @@ public sealed class LicenseService
                     var p = sDoc!.RootElement;
                     var status = p.GetProperty("status").GetString() ?? "expired";
                     var expOn = p.TryGetProperty("expires_on", out var eEl) ? eEl.GetString() : null;
-                    long off = p.TryGetProperty("offline_valid_until", out var oEl) && oEl.TryGetInt64(out var ov) ? ov : 0;
+                    long off = ReadUnixTime(p, "offline_valid_until");
                     _state.LastStatus = status;
                     _state.LastExpiresOn = expOn;
                     _state.OfflineValidUntil = off;
@@ -245,8 +267,8 @@ public sealed class LicenseService
 
                 var p = sDoc!.RootElement;
                 var status = p.GetProperty("status").GetString() ?? "trial_expired";
-                int? days = p.TryGetProperty("days_remaining", out var dEl) && dEl.TryGetInt32(out var dv) ? dv : null;
-                long off = p.TryGetProperty("offline_valid_until", out var oEl) && oEl.TryGetInt64(out var ov) ? ov : 0;
+                int? days = ReadInt(p, "days_remaining");
+                long off = ReadUnixTime(p, "offline_valid_until");
                 _state.LastStatus = status;
                 _state.LastDaysRemaining = days;
                 _state.OfflineValidUntil = off;
@@ -303,7 +325,7 @@ public sealed class LicenseService
             var p = sDoc!.RootElement;
             var token = p.TryGetProperty("activation_token", out var tokEl) ? tokEl.GetString() : null;
             var expOn = p.TryGetProperty("expires_on", out var eEl) ? eEl.GetString() : null;
-            long off = p.TryGetProperty("offline_valid_until", out var oEl) && oEl.TryGetInt64(out var ov) ? ov : 0;
+            long off = ReadUnixTime(p, "offline_valid_until");
 
             _state.ProtectedTokenBase64 = Protect(token);
             _state.LastStatus = "active";
