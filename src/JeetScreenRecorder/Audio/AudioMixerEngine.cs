@@ -148,8 +148,8 @@ public sealed class AudioMixerEngine : IAudioCaptureService
             if (_micDeviceId == PhoneMicId)
             {
                 _phoneServer.Start();
-                var buf = NewBuffer(new WaveFormat(48000, 16, 1));
-                lock (_lock) { _phoneBuf = buf; _mic = null; _micSp = ToStereo(buf, _rate); }
+                var phoneBuf = NewBuffer(new WaveFormat(48000, 16, 1));
+                lock (_lock) { _phoneBuf = phoneBuf; _mic = null; _micSp = ToStereo(phoneBuf, _rate); }
                 AppLogger.Info($"PhoneMic (Wi-Fi) selected: {_phoneServer.MobileUrl}");
                 return;
             }
