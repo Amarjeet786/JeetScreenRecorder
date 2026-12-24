@@ -18,6 +18,7 @@ public sealed record EncoderOptions
     public int SourceHeight { get; init; } = 1080;
     public int OutputWidth { get; init; }       // 0 = original
     public int OutputHeight { get; init; }      // 0 = original
+    public QualityPreset Quality { get; init; } = QualityPreset.High;
     public int BitrateKbps { get; init; } = 12000;
     public bool DrawMouse { get; init; } = true;
     public int AudioSampleRate { get; init; } = 48000;

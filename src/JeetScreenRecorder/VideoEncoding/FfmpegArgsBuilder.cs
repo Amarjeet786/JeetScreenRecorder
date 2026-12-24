@@ -20,11 +20,10 @@ public static class FfmpegArgsBuilder
         _ => 1.0
     };
 
-    /// <summary>Scale only when the target is smaller than the source (never upscale).</summary>
+    /// <summary>Scale whenever target resolution differs from source (supports both downscale and 4K upscale).</summary>
     public static bool NeedsScale(EncoderOptions o) =>
         o.OutputWidth > 0 && o.OutputHeight > 0 &&
-        o.OutputWidth <= o.SourceWidth && o.OutputHeight <= o.SourceHeight &&
-        (o.OutputWidth < o.SourceWidth || o.OutputHeight < o.SourceHeight);
+        (o.OutputWidth != o.SourceWidth || o.OutputHeight != o.SourceHeight);
 
     public static (int Width, int Height) OutputSize(EncoderOptions o) =>
         NeedsScale(o) ? (o.OutputWidth, o.OutputHeight) : (o.SourceWidth & ~1, o.SourceHeight & ~1);
@@ -97,7 +96,7 @@ public static class FfmpegArgsBuilder
         }
 
         AppendEncoder(sb, o);
-        sb.Append($"-g {o.Fps * 2} -colorspace bt709 -color_primaries bt709 -color_trc bt709 ");
+        sb.Append($"-fps_mode cfr -r {o.Fps} -g {o.Fps * 2} -colorspace bt709 -color_primaries bt709 -color_trc bt709 ");
         sb.Append($"\"{outputPath}\"");
         return sb.ToString();
     }
@@ -189,36 +188,50 @@ public static class FfmpegArgsBuilder
     {
         var f = new List<string>();
         if (fromGpuFrames) { f.Add("hwdownload"); f.Add("format=bgra"); }
-        // lanczos keeps text sharp when the picture is made smaller; bt709 gives correct HD colours
+        // lanczos+accurate_rnd+full_chroma_int keeps screen text razor-sharp in HD and 4K
         f.Add(NeedsScale(o)
-            ? $"scale={o.OutputWidth}:{o.OutputHeight}:flags=lanczos:out_color_matrix=bt709"
-            : "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709");
+            ? $"scale={o.OutputWidth}:{o.OutputHeight}:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709"
+            : "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=accurate_rnd+full_chroma_int:out_color_matrix=bt709");
         f.Add(IsHardware(o.EncoderId) ? "format=nv12" : "format=yuv420p");
         return string.Join(",", f);
     }
 
+    private static int QualityQp(QualityPreset q) => q switch
+    {
+        QualityPreset.Low => 26,
+        QualityPreset.Medium => 22,
+        QualityPreset.High => 19,
+        QualityPreset.VeryHigh => 17,
+        QualityPreset.Lossless => 14,
+        _ => 19
+    };
+
     private static void AppendEncoder(StringBuilder sb, EncoderOptions o)
     {
-        int k = o.BitrateKbps, max = k * 3 / 2, buf = k * 2;
+        int k = o.BitrateKbps, max = k * 2, buf = k * 3;
+        int qp = QualityQp(o.Quality);
         var id = o.EncoderId;
         bool best = !o.BasicEncoderArgs;   // "best" adds optional quality switches; the app falls back to basic if a GPU rejects them
         if (IsNvenc(id))
         {
-            sb.Append($"-c:v {id} -preset p5 -rc vbr -b:v {k}k -maxrate {max}k -bufsize {buf}k ");
-            if (best) sb.Append("-tune hq -spatial-aq 1 -rc-lookahead 16 ");
+            sb.Append($"-c:v {id} -preset p5 -rc vbr -cq {qp} -b:v 0 -maxrate {max}k -bufsize {buf}k ");
+            if (best) sb.Append("-tune hq -spatial-aq 1 -rc-lookahead 0 ");
         }
         else if (IsQsv(id))
         {
-            sb.Append($"-c:v {id} -preset {(best ? "slow" : "medium")} -b:v {k}k -maxrate {max}k -bufsize {buf}k ");
+            if (best)
+                sb.Append($"-c:v {id} -preset medium -global_quality {qp} -look_ahead 0 -maxrate {max}k -bufsize {buf}k ");
+            else
+                sb.Append($"-c:v {id} -preset fast -b:v {k}k -maxrate {max}k -bufsize {buf}k ");
         }
         else if (IsAmf(id))
         {
-            sb.Append($"-c:v {id} -quality {(best ? "quality" : "balanced")} -rc vbr_peak -b:v {k}k -maxrate {max}k ");
+            sb.Append($"-c:v {id} -quality {(best ? "quality" : "balanced")} -rc cqp -qp_i {qp} -qp_p {qp} ");
         }
         else
         {
             var preset = string.IsNullOrWhiteSpace(o.X264Preset) ? "veryfast" : o.X264Preset;
-            sb.Append($"-c:v libx264 -preset {preset} -profile:v high -b:v {k}k -maxrate {max}k -bufsize {buf}k ");
+            sb.Append($"-c:v libx264 -preset {preset} -tune zerolatency -profile:v high -crf {qp} -maxrate {max}k -bufsize {buf}k ");
         }
     }
 }

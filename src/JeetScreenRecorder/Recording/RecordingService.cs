@@ -27,6 +27,7 @@ public sealed class RecordingService : IRecordingService
     private readonly Func<IVideoEncoder> _encoderFactory;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Stopwatch _clock = new();
+    private readonly Stopwatch _segClock = new();
     private readonly List<string> _segments = new();
 
     private Task<IReadOnlyList<EncoderInfo>>? _detectTask;
@@ -184,6 +185,7 @@ public sealed class RecordingService : IRecordingService
                 // The audio file is connected to the mixer only when the first video frame has been written
                 // (see OnStats), so that audio and video start at the same moment.
                 lock (_attachLock) { _curIndex = index; _audioFile = file; _audioPending = file != null; _audioDelay = 0; }
+                _segClock.Restart();
                 await encoder.StartAsync(_opts, path);
                 _enc = encoder;
                 _segments.Add(path);
@@ -300,10 +302,10 @@ public sealed class RecordingService : IRecordingService
             _audioPending = false;
             file = _audioFile;
             index = _curIndex;
-            // Video time already recorded when audio starts + the encoder's own delay (software encoders buffer more frames)
-            // + the optional manual correction from the settings file.
-            double encoderLag = _opts.EncoderId == "libx264" ? 0.15 : 0.05;
-            delay = Math.Max(0, videoSeconds + encoderLag + _settings.Current.AudioSyncOffsetMs / 1000.0);
+            // Measure actual wall-clock time since ffmpeg started minus ~120ms grabber startup,
+            // so buffered encoder frames never cause audio to play earlier than mouse/drawing video!
+            double wallOffset = Math.Max(videoSeconds, _segClock.Elapsed.TotalSeconds - 0.12);
+            delay = Math.Max(0, wallOffset + _settings.Current.AudioSyncOffsetMs / 1000.0);
             _audioDelay = delay;
         }
         SegmentMuxer.WriteInfo(_partsDir, index, delay, _opts.AudioSampleRate);
@@ -427,6 +429,7 @@ public sealed class RecordingService : IRecordingService
         return probe with
         {
             EncoderId = enc.Id,
+            Quality = s.Quality,
             BitrateKbps = kbps,
             AudioSampleRate = s.AudioSampleRate,
             AudioBitrateKbps = s.AudioBitrateKbps,
