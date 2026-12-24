@@ -50,6 +50,7 @@ end;
 procedure InitializeWizard;
 begin
   DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), @OnDownloadProgress);
+  DownloadPage.ShowBaseNameInsteadOfUrl := True;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -57,6 +58,7 @@ begin
   if CurPageID = wpReady then begin
     DownloadPage.Clear;
     DownloadPage.Add('https://github.com/Amarjeet786/JeetScreenRecorder/releases/latest/download/JeetScreenRecorder-win-x64.zip', 'JSRecorder.zip', '');
+    DownloadPage.Msg1Label.Caption := 'Downloading JS Recorder application files...';
     DownloadPage.Show;
     try
       try
