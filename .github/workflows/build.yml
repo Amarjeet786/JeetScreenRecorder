@@ -30,11 +30,15 @@ jobs:
         run: dotnet test JeetScreenRecorder.sln -c Release --no-build --verbosity normal
 
       - name: Publish (self-contained, single-file exe)
-        run: >
-          dotnet publish src/JeetScreenRecorder/JeetScreenRecorder.csproj
-          -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          -o publish
+        shell: pwsh
+        run: |
+          $v = "1.0.0"
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          dotnet publish src/JeetScreenRecorder/JeetScreenRecorder.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:Version=$v `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o publish
 
       - name: Bundle FFmpeg (users need no manual install)
         shell: pwsh

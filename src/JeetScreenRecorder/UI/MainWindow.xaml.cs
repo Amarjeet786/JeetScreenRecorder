@@ -9,6 +9,7 @@ using JeetScreenRecorder.Capture;
 using JeetScreenRecorder.Hotkeys;
 using JeetScreenRecorder.Licensing;
 using JeetScreenRecorder.Models;
+using JeetScreenRecorder.Updating;
 using JeetScreenRecorder.Utils;
 using JeetScreenRecorder.VideoEncoding;
 
@@ -26,11 +27,12 @@ public partial class MainWindow : Window
     private readonly GlobalHotkeyService _hotkeys;
     private readonly LicenseService _license;
     private readonly PhoneMicServer _phoneServer;
+    private readonly UpdateService _updater;
     private RecordingControlWindow? _bar;
     private WebcamOverlayWindow? _cam;
     private bool _wasActive;
 
-    public MainWindow(MainViewModel vm, GlobalHotkeyService hotkeys, LicenseService license, PhoneMicServer phoneServer)
+    public MainWindow(MainViewModel vm, GlobalHotkeyService hotkeys, LicenseService license, PhoneMicServer phoneServer, UpdateService updater)
     {
         InitializeComponent();
         Title = $"{AppInfo.Name} - {AppInfo.Build}";
@@ -39,10 +41,23 @@ public partial class MainWindow : Window
         _hotkeys = hotkeys;
         _license = license;
         _phoneServer = phoneServer;
+        _updater = updater;
         DataContext = vm;
 
         _license.StatusChanged += (_, _) => Dispatcher.Invoke(UpdateLicenseBadge);
-        Loaded += async (_, _) => await _license.RefreshAsync();
+        _updater.UpdateAvailable += (_, _) => Dispatcher.Invoke(() =>
+        {
+            if (_updater.Latest != null)
+            {
+                UpdateBtn.Content = $"⬆ Update v{_updater.Latest.LatestVersion}";
+                UpdateBtn.Foreground = new SolidColorBrush(Color.FromRgb(134, 239, 172));
+            }
+        });
+        Loaded += async (_, _) =>
+        {
+            await _license.RefreshAsync();
+            _ = _updater.CheckForUpdatesAsync();
+        };
 
         SourceInitialized += (_, _) =>
         {
@@ -149,5 +164,10 @@ public partial class MainWindow : Window
     private void OnPhoneMicClick(object sender, RoutedEventArgs e)
     {
         new PhoneMicWindow(_phoneServer) { Owner = this }.ShowDialog();
+    }
+
+    private void OnUpdateClick(object sender, RoutedEventArgs e)
+    {
+        new UpdateWindow(_updater) { Owner = this }.ShowDialog();
     }
 }
