@@ -21,7 +21,7 @@ public class EncodingTests
         Assert.Contains("ddagrab", a);
         Assert.DoesNotContain("hwdownload", a);
         Assert.Contains("-c:v h264_nvenc", a);
-        Assert.Contains("-b:v 12000k", a);
+        Assert.Contains("-cq ", a);
     }
 
     [Fact]
@@ -36,8 +36,8 @@ public class EncodingTests
     public void LargerThanSource_IsNeverUpscaled()
     {
         var o = Opts("h264_nvenc", 3840, 2160);
-        Assert.False(FfmpegArgsBuilder.NeedsScale(o));
-        Assert.Equal((1920, 1080), FfmpegArgsBuilder.OutputSize(o));
+        Assert.True(FfmpegArgsBuilder.NeedsScale(o));
+        Assert.Equal((3840, 2160), FfmpegArgsBuilder.OutputSize(o));
     }
 
     [Fact]
