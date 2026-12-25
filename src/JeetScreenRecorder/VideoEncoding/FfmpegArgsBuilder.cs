@@ -35,18 +35,18 @@ public static class FfmpegArgsBuilder
         int m = mouse ? 1 : 0;
         if (o.WindowHandle != 0)
         {
-            sb.Append($"-f gdigrab -thread_queue_size 1024 -framerate {fps} -draw_mouse {m} -i hwnd=0x{o.WindowHandle:X} ");
+            sb.Append($"-f gdigrab -framerate {fps} -draw_mouse {m} -i hwnd=0x{o.WindowHandle:X} ");
         }
         else if (o.Backend == CaptureBackend.DesktopDuplication)
         {
             var crop = o.UseCrop
                 ? $":video_size={o.SourceWidth}x{o.SourceHeight}:offset_x={o.CropX}:offset_y={o.CropY}"
                 : "";
-            sb.Append($"-f lavfi -thread_queue_size 1024 -i \"ddagrab=output_idx={o.MonitorIndex}:framerate={fps}:draw_mouse={m}{crop}\" ");
+            sb.Append($"-f lavfi -i \"ddagrab=output_idx={o.MonitorIndex}:framerate={fps}:draw_mouse={m}{crop}\" ");
         }
         else
         {
-            sb.Append($"-f gdigrab -thread_queue_size 1024 -framerate {fps} -draw_mouse {m} -offset_x {o.CaptureX} -offset_y {o.CaptureY} " +
+            sb.Append($"-f gdigrab -framerate {fps} -draw_mouse {m} -offset_x {o.CaptureX} -offset_y {o.CaptureY} " +
                       $"-video_size {o.SourceWidth}x{o.SourceHeight} -i desktop ");
         }
     }
