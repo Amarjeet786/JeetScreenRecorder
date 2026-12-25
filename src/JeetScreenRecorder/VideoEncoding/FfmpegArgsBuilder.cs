@@ -35,18 +35,18 @@ public static class FfmpegArgsBuilder
         int m = mouse ? 1 : 0;
         if (o.WindowHandle != 0)
         {
-            sb.Append($"-f gdigrab -framerate {fps} -draw_mouse {m} -i hwnd=0x{o.WindowHandle:X} ");
+            sb.Append($"-f gdigrab -thread_queue_size 1024 -framerate {fps} -draw_mouse {m} -i hwnd=0x{o.WindowHandle:X} ");
         }
         else if (o.Backend == CaptureBackend.DesktopDuplication)
         {
             var crop = o.UseCrop
                 ? $":video_size={o.SourceWidth}x{o.SourceHeight}:offset_x={o.CropX}:offset_y={o.CropY}"
                 : "";
-            sb.Append($"-f lavfi -i \"ddagrab=output_idx={o.MonitorIndex}:framerate={fps}:draw_mouse={m}{crop}\" ");
+            sb.Append($"-f lavfi -thread_queue_size 1024 -i \"ddagrab=output_idx={o.MonitorIndex}:framerate={fps}:draw_mouse={m}{crop}\" ");
         }
         else
         {
-            sb.Append($"-f gdigrab -framerate {fps} -draw_mouse {m} -offset_x {o.CaptureX} -offset_y {o.CaptureY} " +
+            sb.Append($"-f gdigrab -thread_queue_size 1024 -framerate {fps} -draw_mouse {m} -offset_x {o.CaptureX} -offset_y {o.CaptureY} " +
                       $"-video_size {o.SourceWidth}x{o.SourceHeight} -i desktop ");
         }
     }
@@ -96,7 +96,7 @@ public static class FfmpegArgsBuilder
         }
 
         AppendEncoder(sb, o);
-        sb.Append($"-fps_mode cfr -r {o.Fps} -g {o.Fps * 2} -colorspace bt709 -color_primaries bt709 -color_trc bt709 ");
+        sb.Append($"-fps_mode cfr -r {o.Fps} -g {o.Fps * 2} -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 ");
         sb.Append($"\"{outputPath}\"");
         return sb.ToString();
     }
@@ -190,8 +190,8 @@ public static class FfmpegArgsBuilder
         if (fromGpuFrames) { f.Add("hwdownload"); f.Add("format=bgra"); }
         // lanczos+accurate_rnd+full_chroma_int keeps screen text razor-sharp in HD and 4K
         f.Add(NeedsScale(o)
-            ? $"scale={o.OutputWidth}:{o.OutputHeight}:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709"
-            : "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=accurate_rnd+full_chroma_int:out_color_matrix=bt709");
+            ? $"scale={o.OutputWidth}:{o.OutputHeight}:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv"
+            : "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv");
         f.Add(IsHardware(o.EncoderId) ? "format=nv12" : "format=yuv420p");
         return string.Join(",", f);
     }
@@ -214,8 +214,10 @@ public static class FfmpegArgsBuilder
         bool best = !o.BasicEncoderArgs;   // "best" adds optional quality switches; the app falls back to basic if a GPU rejects them
         if (IsNvenc(id))
         {
-            sb.Append($"-c:v {id} -preset p5 -rc vbr -cq {qp} -b:v 0 -maxrate {max}k -bufsize {buf}k ");
-            if (best) sb.Append("-tune hq -spatial-aq 1 -rc-lookahead 0 ");
+            if (best)
+                sb.Append($"-c:v {id} -preset p5 -rc vbr -cq {qp} -b:v 0 -maxrate {max}k -bufsize {buf}k -tune hq -spatial-aq 1 -rc-lookahead 0 ");
+            else
+                sb.Append($"-c:v {id} -preset p4 -b:v {k}k -maxrate {max}k -bufsize {buf}k ");
         }
         else if (IsQsv(id))
         {

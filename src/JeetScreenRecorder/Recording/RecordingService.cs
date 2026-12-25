@@ -178,6 +178,7 @@ public sealed class RecordingService : IRecordingService
         {
             var encoder = _encoderFactory();
             encoder.StatsUpdated += OnStats;
+            if (encoder is FfmpegSegmentEncoder fse) fse.ProcessFailed += OnProcessFailed;
             AudioFileSink? file = null;
             try
             {
@@ -294,6 +295,15 @@ public sealed class RecordingService : IRecordingService
         _cur = e;
         Stats = new RecordingStats(e.Fps, _finishedBytes + e.SizeBytes, _droppedBase + e.DroppedFrames, _resolution);
         if (_audioPending && e.Frames > 0) AttachAudio(e.OutTimeSeconds);
+    }
+
+    private void OnProcessFailed(object? sender, string reason)
+    {
+        if (State == RecordingState.Recording)
+        {
+            _stopReason = $"Recording stopped because the video encoder closed: {reason}";
+            _ = Task.Run(StopAsync);
+        }
     }
 
     /// <summary>Called when the first video frame exists: from now on the mixer writes audio into the segment's file.</summary>

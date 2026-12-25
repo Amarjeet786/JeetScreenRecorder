@@ -221,7 +221,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     {
         DiscardOnBufferOverflow = true,
         ReadFully = true,
-        BufferDuration = TimeSpan.FromMilliseconds(250)
+        BufferDuration = TimeSpan.FromMilliseconds(350)
     };
 
     private static ISampleProvider ToStereo(BufferedWaveProvider buf, int rate)
