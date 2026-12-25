@@ -51,6 +51,8 @@ public partial class MainWindow : Window
             {
                 UpdateBtn.Content = $"⬆ Update v{_updater.Latest.LatestVersion}";
                 UpdateBtn.Foreground = new SolidColorBrush(Color.FromRgb(134, 239, 172));
+                if (IsVisible && !_vm.RecordingActive)
+                    new UpdateWindow(_updater) { Owner = this }.ShowDialog();
             }
         });
         Loaded += async (_, _) =>

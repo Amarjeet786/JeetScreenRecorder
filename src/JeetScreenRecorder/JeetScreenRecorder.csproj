@@ -8,7 +8,7 @@
     <AssemblyName>JeetScreenRecorder</AssemblyName>
     <RootNamespace>JeetScreenRecorder</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.2.0</Version>
+    <Version>1.1.0</Version>
     <ApplicationIcon>Assets\JeetScreenRecorder.ico</ApplicationIcon>
     <Company>Amarjeet K Gupta</Company>
     <Product>Jeet Screen Recorder</Product>
