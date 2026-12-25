@@ -19,7 +19,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     private readonly PhoneMicServer _phoneServer;
 
     private WasapiCapture? _mic;
-    private BufferedWaveProvider? _phoneBuf;
+    private BufferedWaveProvider? _micBuf, _phoneBuf, _sysBuf;
     private WasapiLoopbackCapture? _sys;
     private ISampleProvider? _micSp, _sysSp;
     private Thread? _thread;
@@ -126,6 +126,13 @@ public sealed class AudioMixerEngine : IAudioCaptureService
         _sink = sink;
     }
 
+    public void FlushBuffers()
+    {
+        try { _micBuf?.ClearBuffer(); } catch { }
+        try { _phoneBuf?.ClearBuffer(); } catch { }
+        try { _sysBuf?.ClearBuffer(); } catch { }
+    }
+
     public double SinkPeak { get { lock (_peakLock) return _sinkPeak; } }
 
     public (double Mic, double System) ReadPeaks()
@@ -156,7 +163,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
             var dev = string.IsNullOrEmpty(_micDeviceId)
                 ? en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console)
                 : en.GetDevice(_micDeviceId);
-            var cap = new WasapiCapture(dev);
+            var cap = new WasapiCapture(dev, true, 20);
             var buf = NewBuffer(cap.WaveFormat);
             cap.DataAvailable += (_, e) => buf.AddSamples(e.Buffer, 0, e.BytesRecorded);
             cap.RecordingStopped += (_, e) =>
@@ -165,7 +172,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
                     Warning?.Invoke(this, "Microphone disconnected. Recording continues without microphone.");
             };
             cap.StartRecording();
-            lock (_lock) { _mic = cap; _micSp = ToStereo(buf, _rate); }
+            lock (_lock) { _mic = cap; _micBuf = buf; _micSp = ToStereo(buf, _rate); }
             AppLogger.Info($"Microphone selected: {dev.FriendlyName}");
         }
         catch (Exception ex)
@@ -185,7 +192,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
             var buf = NewBuffer(cap.WaveFormat);
             cap.DataAvailable += (_, e) => buf.AddSamples(e.Buffer, 0, e.BytesRecorded);
             cap.StartRecording();
-            lock (_lock) { _sys = cap; _sysSp = ToStereo(buf, _rate); }
+            lock (_lock) { _sys = cap; _sysBuf = buf; _sysSp = ToStereo(buf, _rate); }
             AppLogger.Info($"System audio device: {dev.FriendlyName}");
         }
         catch (Exception ex)
@@ -199,14 +206,14 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     private void StopMic()
     {
         WasapiCapture? cap;
-        lock (_lock) { cap = _mic; _mic = null; _phoneBuf = null; _micSp = null; }
+        lock (_lock) { cap = _mic; _mic = null; _micBuf = null; _phoneBuf = null; _micSp = null; }
         try { cap?.StopRecording(); cap?.Dispose(); } catch { }
     }
 
     private void StopSystem()
     {
         WasapiLoopbackCapture? cap;
-        lock (_lock) { cap = _sys; _sys = null; _sysSp = null; }
+        lock (_lock) { cap = _sys; _sys = null; _sysBuf = null; _sysSp = null; }
         try { cap?.StopRecording(); cap?.Dispose(); } catch { }
     }
 
@@ -214,7 +221,7 @@ public sealed class AudioMixerEngine : IAudioCaptureService
     {
         DiscardOnBufferOverflow = true,
         ReadFully = true,
-        BufferDuration = TimeSpan.FromSeconds(2)
+        BufferDuration = TimeSpan.FromMilliseconds(250)
     };
 
     private static ISampleProvider ToStereo(BufferedWaveProvider buf, int rate)

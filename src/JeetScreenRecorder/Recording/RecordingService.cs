@@ -186,7 +186,13 @@ public sealed class RecordingService : IRecordingService
                 // (see OnStats), so that audio and video start at the same moment.
                 lock (_attachLock) { _curIndex = index; _audioFile = file; _audioPending = file != null; _audioDelay = 0; }
                 _segClock.Restart();
-                await encoder.StartAsync(_opts, path);
+                var encTask = encoder.StartAsync(_opts, path);
+                if (file != null)
+                {
+                    await Task.Delay(100);
+                    if (!encTask.IsCompleted) AttachAudio(0);
+                }
+                await encTask;
                 _enc = encoder;
                 _segments.Add(path);
                 return;
@@ -302,13 +308,12 @@ public sealed class RecordingService : IRecordingService
             _audioPending = false;
             file = _audioFile;
             index = _curIndex;
-            // Measure actual wall-clock time since ffmpeg started minus ~120ms grabber startup,
-            // so buffered encoder frames never cause audio to play earlier than mouse/drawing video!
-            double wallOffset = Math.Max(videoSeconds, _segClock.Elapsed.TotalSeconds - 0.12);
-            delay = Math.Max(0, wallOffset + _settings.Current.AudioSyncOffsetMs / 1000.0);
+            // Both video grabber and audio sink start together at ~100ms, so delay is 0 + optional user fine-tune offset.
+            delay = Math.Max(0, videoSeconds + _settings.Current.AudioSyncOffsetMs / 1000.0);
             _audioDelay = delay;
         }
         SegmentMuxer.WriteInfo(_partsDir, index, delay, _opts.AudioSampleRate);
+        _audio.FlushBuffers();
         _audio.SetSink(file!.Stream);
         AppLogger.Info($"Audio started for segment {index}; audio delay {delay:0.000}s");
     }
